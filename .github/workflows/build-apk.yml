@@ -36,6 +36,18 @@ jobs:
           unzip -q "$archive" -d extracted
           echo "PROJECT_DIR=$GITHUB_WORKSPACE/extracted/az_model_spotlight_android" >> "$GITHUB_ENV"
 
+      - name: Patch Kotlin compile errors
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("$PROJECT_DIR/app/src/main/java/az/azmodelspotlight/app/MainActivity.kt")
+          s = p.read_text()
+          if "import androidx.compose.foundation.rememberScrollState" not in s:
+              s = s.replace("import androidx.compose.foundation.layout.*\\n", "import androidx.compose.foundation.layout.*\\nimport androidx.compose.foundation.rememberScrollState\\n")
+          s = s.replace("ModelCard(model, onSelect) }", "ModelCard(model) { onSelect(model) } }")
+          p.write_text(s)
+          PY
+
       - name: Build debug APK
         run: gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
 
