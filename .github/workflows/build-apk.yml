@@ -1,0 +1,47 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Unpack Android project
+        run: |
+          archive=$(find . -maxdepth 1 -type f -name 'az_model_spotlight_android*.zip' | head -n 1)
+          if [ -z "$archive" ]; then
+            echo "Upload az_model_spotlight_android_with_icon.zip to the repository root first."
+            exit 1
+          fi
+          unzip -q "$archive" -d extracted
+          echo "PROJECT_DIR=$GITHUB_WORKSPACE/extracted/az_model_spotlight_android" >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        run: gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: az-model-spotlight-debug-apk
+          path: extracted/az_model_spotlight_android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
