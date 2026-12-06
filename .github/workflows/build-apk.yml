@@ -56,6 +56,22 @@ jobs:
       - name: Apply requested native UI fixes
         run: python3 scripts/apply_ui_fixes.py
 
+      - name: Set unique app version for every build
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          p = Path(os.environ["GITHUB_WORKSPACE"]) / "extracted/az_model_spotlight_android/app/build.gradle.kts"
+          s = p.read_text()
+          n = int(os.environ["BUILD_NUMBER"])
+          s = re.sub(r'versionCode\s*=\s*\d+', f'versionCode = {1000+n}', s)
+          s = re.sub(r'versionName\s*=\s*"[^"]+"', f'versionName = "1.0.{n}"', s)
+          p.write_text(s)
+          print(f"APK version: 1.0.{n} (code {1000+n})")
+          PY
+
       - name: Package patched Android source
         run: zip -qr android-source.zip extracted/az_model_spotlight_android
 
@@ -71,11 +87,11 @@ jobs:
 
       - name: Rename APK for clear identification
         run: |
-          cp extracted/az_model_spotlight_android/app/build/outputs/apk/debug/app-debug.apk AZ-MODEL-SPOTLIGHT-YENI-06-12-2026.apk
+          cp extracted/az_model_spotlight_android/app/build/outputs/apk/debug/app-debug.apk AZ-MODEL-SPOTLIGHT-v1.0-${{ github.run_number }}.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: AZ-MODEL-SPOTLIGHT-YENI-06-12-2026
+          name: AZ-MODEL-SPOTLIGHT-v1.0-${{ github.run_number }}
           path: AZ-MODEL-SPOTLIGHT-YENI-06-12-2026.apk
           if-no-files-found: error
