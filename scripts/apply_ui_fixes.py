@@ -140,7 +140,7 @@ new='''IconButton(onClick = {
                         }) {'''
 s=s.replace(old,new)
 
-manifest = p.parents[5] / "AndroidManifest.xml"
+manifest = p.parents[2] / "AndroidManifest.xml"
 if manifest.exists():
     ms = manifest.read_text()
     if 'android.permission.POST_NOTIFICATIONS' not in ms:
