@@ -107,3 +107,19 @@ private fun AdminScreen(resource:String,payload:JsonElement?,loading:Boolean,err
 '''
 s=s.replace(marker,admin+marker)
 p.write_text(s)
+
+
+# Resolve the website's configured hero image from the shared public settings.
+p=b/"MainActivity.kt"; s=p.read_text()
+s=s.replace('    var siteSettings by remember { mutableStateOf<Map<String, JsonElement>>(emptyMap()) }','    var siteSettings by remember { mutableStateOf<Map<String, JsonElement>>(emptyMap()) }\n    var heroImageUrl by remember { mutableStateOf<String?>(null) }')
+s=s.replace('''            runCatching { Api.siteSettings() }.onSuccess { siteSettings = it }''','''            runCatching { Api.siteSettings() }.onSuccess { settings ->
+                siteSettings = settings
+                val hero = settings["hero"]?.takeIf { it.isJsonObject }?.asJsonObject
+                val raw = listOf("image_url", "image", "background_image", "image_path").firstNotNullOfOrNull { k -> hero?.get(k)?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() } }
+                heroImageUrl = raw?.let { v -> if (v.startsWith("http")) v else runCatching { Api.signedPhoto(v) }.getOrNull() }
+            }''')
+s=s.replace('heroTitle, heroSubtitle,','heroTitle, heroSubtitle, heroImageUrl,')
+s=s.replace('heroTitle: String, heroSubtitle: String, onSelect: (Model) -> Unit','heroTitle: String, heroSubtitle: String, heroImageUrl: String?, onSelect: (Model) -> Unit')
+s=s.replace('                Text(heroTitle,fontSize=25.sp,lineHeight=30.sp,fontWeight=FontWeight.Bold)','                if (heroImageUrl != null) AsyncImage(heroImageUrl,null,Modifier.fillMaxWidth().height(155.dp).clip(RoundedCornerShape(16.dp)),contentScale=ContentScale.Crop)\n                Text(heroTitle,fontSize=25.sp,lineHeight=30.sp,fontWeight=FontWeight.Bold)')
+s=s.replace('                    maintenance -> EmptyState(', '                    maintenance && !isAdmin -> EmptyState(')
+p.write_text(s)
