@@ -69,9 +69,13 @@ jobs:
       - name: Build debug APK
         run: gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
 
+      - name: Rename APK for clear identification
+        run: |
+          cp extracted/az_model_spotlight_android/app/build/outputs/apk/debug/app-debug.apk AZ-MODEL-SPOTLIGHT-YENI-06-12-2026.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: az-model-spotlight-debug-apk
-          path: extracted/az_model_spotlight_android/app/build/outputs/apk/debug/*.apk
+          name: AZ-MODEL-SPOTLIGHT-YENI-06-12-2026
+          path: AZ-MODEL-SPOTLIGHT-YENI-06-12-2026.apk
           if-no-files-found: error
