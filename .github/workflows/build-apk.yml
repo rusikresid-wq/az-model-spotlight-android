@@ -53,6 +53,16 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Package patched Android source
+        run: zip -qr android-source.zip extracted/az_model_spotlight_android
+
+      - name: Upload Android source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: az-model-spotlight-android-source
+          path: android-source.zip
+          if-no-files-found: error
+
       - name: Build debug APK
         run: gradle --no-daemon -p "$PROJECT_DIR" assembleDebug
 
