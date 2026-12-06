@@ -117,7 +117,7 @@ private fun AdminScreen(resource:String,payload:JsonElement?,loading:Boolean,err
                     }
                     "roles" -> {
                         val role=row.get("role")?.asString?: "user"
-                        OutlinedButton(onClick={onAction("admin_set_role",mapOf("_user" to id,"_role" to "moderator","_grant" to (role!="moderator")))}) { Text(if(role=="moderator")"Moderatorluğu ləğv et" else "Moderator et") }
+                        if(role!="admin") OutlinedButton(onClick={onAction("admin_set_role",mapOf("_user" to id,"_role" to "moderator","_grant" to (role!="moderator")))}) { Text(if(role=="moderator")"Moderatorluğu ləğv et" else "Moderator et") }
                     }
                     "comments" -> Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(onClick={onAction("admin_moderate_comment",mapOf("_comment" to id,"_status" to "approved"))}) { Text("Təsdiqlə") }
