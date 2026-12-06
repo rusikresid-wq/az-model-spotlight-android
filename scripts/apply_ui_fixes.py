@@ -110,4 +110,35 @@ s=s.replace('''if(fullPhoto!=null) Dialog(onDismissRequest={fullPhoto=null},prop
 s=s.replace('clickable{fullPhoto=url}', 'clickable{fullPhotoIndex=photos.indexOf(url).coerceAtLeast(0);fullPhoto=url}')
 s=s.replace('clickable{url?.let{fullPhoto=it}}','clickable{url?.let{fullPhotoIndex=0;fullPhoto=it}}')
 
+
+# Android 13+ notification runtime permission and notification channel.
+s=s.replace('import androidx.activity.compose.BackHandler','''import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build''')
+s=s.replace('''        window.statusBarColor = android.graphics.Color.rgb(247,245,240)''','''        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = android.app.NotificationChannel("azms_updates", "AZ Model Spotlight", android.app.NotificationManager.IMPORTANCE_DEFAULT)
+            getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        window.statusBarColor = android.graphics.Color.rgb(247,245,240)''')
+s=s.replace('''    val scope = rememberCoroutineScope()
+    var tab by remember''','''    val scope = rememberCoroutineScope()
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notice = if (granted) "Bildiriş icazəsi aktiv edildi" else "Bildiriş icazəsi verilmədi. Telefon ayarlarından aktiv edə bilərsiniz."
+        if (granted && signedIn) scope.launch { runCatching { Api.notifications(context) }.onSuccess { notifications = it } }
+    }
+    var tab by remember''')
+old='''IconButton(onClick = { scope.launch { runCatching { Api.notifications(context) }.onSuccess { notifications = it }; tab = Tab.ACCOUNT } }) {'''
+new='''IconButton(onClick = {
+                            if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                scope.launch { if (signedIn) runCatching { Api.notifications(context) }.onSuccess { notifications = it }; tab = Tab.ACCOUNT }
+                            }
+                        }) {'''
+s=s.replace(old,new)
+p.write_text(s)
+
 p.write_text(s)
