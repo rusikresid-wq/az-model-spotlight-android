@@ -222,3 +222,7 @@ s = s.replace('''            if (registrationOpen) OutlinedButton(onClick = onSi
             else Text("Yeni qeydiyyat müvəqqəti bağlıdır", color = Muted, fontSize = 12.sp)''', '''            OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }
             OutlinedButton(onClick = onGoogle, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.AccountCircle, null); Spacer(Modifier.width(8.dp)); Text("Google ilə daxil ol") }''')
 p.write_text(s)
+
+# Normalize XML whitespace inserted by older patch iterations.
+ms = manifest.read_text().replace(chr(92) + "n", chr(10))
+manifest.write_text(ms)
