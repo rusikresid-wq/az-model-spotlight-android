@@ -145,3 +145,74 @@ if manifest.exists():
 p.write_text(s)
 
 p.write_text(s)
+
+
+# Release fixes: patch the actual Android manifest (the earlier parents[2] path was incorrect).
+root = Path("extracted/az_model_spotlight_android/app/src/main")
+manifest = root / "AndroidManifest.xml"
+ms = manifest.read_text()
+if "android.permission.POST_NOTIFICATIONS" not in ms:
+    ms = ms.replace(
+        '<uses-permission android:name="android.permission.INTERNET" />',
+        '<uses-permission android:name="android.permission.INTERNET" />\\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />'
+    )
+if 'android:scheme="azmodelspotlight"' not in ms:
+    ms = ms.replace("</activity>", '''<intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="azmodelspotlight" android:host="auth" android:path="/callback" />
+            </intent-filter>
+        </activity>''')
+manifest.write_text(ms)
+
+# Do not hide registration behind a stale/incorrect client-side setting.
+s = p.read_text()
+s = s.replace('''            if (registrationOpen) OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }
+            else Text("Yeni qeydiyyat müvəqqəti bağlıdır", color = Muted, fontSize = 12.sp)''',
+'''            OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }''')
+s = s.replace('''                            if (!registrationOpen) { notice = "Yeni qeydiyyat müvəqqəti bağlıdır"; return@LoginScreen }
+                            scope.launch { runCatching { Api.signUp(email.trim(), password) }''',
+'''                            if (!email.contains("@") || password.length < 6) { notice = "Düzgün e-poçt və ən azı 6 simvolluq şifrə daxil edin"; return@LoginScreen }
+                            scope.launch { runCatching { Api.signUp(email.trim(), password) }''')
+p.write_text(s)
+
+# Google OAuth app-side flow. Supabase Google provider and redirect allow-list must be enabled in project settings.
+api = root / "java/az/azmodelspotlight/app/Api.kt"
+a = api.read_text()
+if "fun googleOAuthUrl()" not in a:
+    a = a.replace('    suspend fun signIn(context: Context, email: String, password: String)', '''    fun googleOAuthUrl(): String = BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/authorize?provider=google&redirect_to=" + URLEncoder.encode("azmodelspotlight://auth/callback", "UTF-8")
+
+    fun saveOAuthTokens(context: Context, accessToken: String, refreshToken: String?) {
+        prefs(context).edit().putString("access_token", accessToken).putString("refresh_token", refreshToken).apply()
+    }
+
+    suspend fun signIn(context: Context, email: String, password: String)''')
+    api.write_text(a)
+
+s = p.read_text()
+s = s.replace('''        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {''', '''        super.onCreate(savedInstanceState)
+        intent?.data?.let { uri ->
+            if (uri.scheme == "azmodelspotlight" && uri.host == "auth") {
+                val params = uri.fragment.orEmpty().split('&').mapNotNull { part ->
+                    val pair = part.split('=', limit = 2)
+                    if (pair.size == 2) pair[0] to Uri.decode(pair[1]) else null
+                }.toMap()
+                params["access_token"]?.takeIf { it.isNotBlank() }?.let {
+                    Api.saveOAuthTokens(this, it, params["refresh_token"])
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {''')
+s = s.replace('''                        onBack = { showLogin = false },
+                        onLogin = {''', '''                        onBack = { showLogin = false },
+                        onGoogle = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.googleOAuthUrl()))) }.onFailure { notice = "Google girişi açıla bilmədi: ${it.message}" } },
+                        onLogin = {''')
+s = s.replace('''    registrationOpen: Boolean = true
+) {''', '''    registrationOpen: Boolean = true, onGoogle: () -> Unit = {}
+) {''')
+s = s.replace('''            if (registrationOpen) OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }
+            else Text("Yeni qeydiyyat müvəqqəti bağlıdır", color = Muted, fontSize = 12.sp)''', '''            OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }
+            OutlinedButton(onClick = onGoogle, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.AccountCircle, null); Spacer(Modifier.width(8.dp)); Text("Google ilə daxil ol") }''')
+p.write_text(s)
