@@ -273,3 +273,57 @@ p.write_text(s)
 
 # Ensure the permission is a real XML line break, not literal backslash-n text.
 manifest.write_text(manifest.read_text().replace(chr(92) + "n", chr(10)))
+
+
+# Android Google OAuth: use the Lovable-managed broker and a one-time PKCE handoff.
+root = Path("extracted/az_model_spotlight_android/app/src/main")
+api = root / "java/az/azmodelspotlight/app/Api.kt"
+a = api.read_text()
+if "fun googleOAuthUrl(context: Context)" in a:
+    start = a.index("    fun googleOAuthUrl(context: Context)")
+    end = a.index("    suspend fun signIn(context: Context", start)
+    a = a[:start] + r'''
+    fun googleOAuthUrl(context: Context): String {
+        val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val verifier = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        val challenge = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        )
+        val state = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(18).also { java.security.SecureRandom().nextBytes(it) })
+        prefs(context).edit().putString("android_oauth_verifier", verifier).putString("android_oauth_state", state).apply()
+        return "https://az-model-spotlight.lovable.app/android/google?code_challenge=$challenge&code_challenge_method=S256&state=$state"
+    }
+
+    fun completeOAuth(context: Context, uri: Uri) {
+        val code = uri.getQueryParameter("code") ?: error(uri.getQueryParameter("error_description") ?: "Google girişindən kod alınmadı")
+        val state = uri.getQueryParameter("state") ?: error("Google girişinin təhlükəsizlik yoxlaması alınmadı")
+        val stored = prefs(context)
+        val expectedState = stored.getString("android_oauth_state", null)
+        require(expectedState != null && state == expectedState) { "Google girişinin təhlükəsizlik yoxlaması uyğun gəlmədi" }
+        val verifier = stored.getString("android_oauth_verifier", null) ?: error("Giriş açarı tapılmadı. Yenidən cəhd edin.")
+        val payload = gson.toJson(mapOf("code" to code, "code_verifier" to verifier))
+        val req = Request.Builder().url("https://az-model-spotlight.lovable.app/api/public/android/exchange")
+            .post(payload.toRequestBody(jsonType)).header("Accept", "application/json").build()
+        http.newCall(req).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) error("Google girişi tamamlanmadı (" + response.code + "). Yenidən cəhd edin.")
+            saveSession(context, gson.fromJson(raw, AuthSession::class.java))
+        }
+        stored.edit().remove("android_oauth_verifier").remove("android_oauth_state").apply()
+    }
+
+''' + a[end:]
+    api.write_text(a)
+
+p = root / "java/az/azmodelspotlight/app/MainActivity.kt"
+s = p.read_text()
+if "Api.completeOAuth(this@MainActivity, callbackUri)" not in s:
+    s = s.replace("        super.onCreate(savedInstanceState)", """        super.onCreate(savedInstanceState)
+        intent?.data?.takeIf { it.scheme == "azmodelspotlight" && it.host == "auth" }?.let { callbackUri ->
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { Api.completeOAuth(this@MainActivity, callbackUri) }
+                    .onSuccess { runOnUiThread { startActivity(Intent(this@MainActivity, MainActivity::class.java)); finish() } }
+                    .onFailure { e -> runOnUiThread { android.widget.Toast.makeText(this@MainActivity, e.message ?: "Google girişi alınmadı", android.widget.Toast.LENGTH_LONG).show() } }
+            }
+        }""")
+p.write_text(s)
