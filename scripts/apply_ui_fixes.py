@@ -79,4 +79,35 @@ s=s.replace('''        if (photos.isNotEmpty()) items(photos) { url ->
             }
         } else item {''')
 s=s.replace('AsyncImage(url, null, Modifier.fillMaxWidth().height(410.dp), contentScale = ContentScale.Crop)','AsyncImage(url,null,Modifier.fillMaxWidth().height(410.dp).clickable{url?.let{fullPhoto=it}},contentScale=ContentScale.Crop)')
+
+# Fix registration affordance: always tappable, validate after tap with visible feedback.
+s=s.replace('OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth(), enabled = email.contains("@") && password.length >= 6) { Text("Qeydiyyatdan keç") }',
+'''OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }''')
+# Full-screen image viewer with horizontal swipe between all photos.
+s=s.replace('import androidx.compose.foundation.lazy.grid.items as gridItems',
+'''import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState''')
+s=s.replace('var fullPhoto by remember { mutableStateOf<String?>(null) }',
+'''var fullPhoto by remember { mutableStateOf<String?>(null) }
+    var fullPhotoIndex by remember { mutableIntStateOf(0) }''')
+s=s.replace('''if(fullPhoto!=null) Dialog(onDismissRequest={fullPhoto=null},properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).clickable{fullPhoto=null},contentAlignment=Alignment.Center) {
+            AsyncImage(fullPhoto,null,Modifier.fillMaxWidth().fillMaxHeight(),contentScale=ContentScale.Fit)
+            IconButton(onClick={fullPhoto=null},modifier=Modifier.align(Alignment.TopEnd).padding(12.dp)){Icon(Icons.Default.Close,"Bağla",tint=Color.White)}
+        }
+    }''','''if(fullPhoto!=null) Dialog(onDismissRequest={fullPhoto=null},properties=DialogProperties(usePlatformDefaultWidth=false)) {
+        val pagerState = rememberPagerState(initialPage=fullPhotoIndex,pageCount={photos.size.coerceAtLeast(1)})
+        LaunchedEffect(pagerState.currentPage) { fullPhotoIndex=pagerState.currentPage; fullPhoto=photos.getOrNull(pagerState.currentPage) }
+        Box(Modifier.fillMaxSize().background(Color.Black),contentAlignment=Alignment.Center) {
+            HorizontalPager(state=pagerState,modifier=Modifier.fillMaxSize()) { page ->
+                AsyncImage(photos.getOrNull(page),null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+            }
+            Text("${pagerState.currentPage+1} / ${photos.size}",Modifier.align(Alignment.BottomCenter).padding(22.dp),color=Color.White)
+            IconButton(onClick={fullPhoto=null},modifier=Modifier.align(Alignment.TopEnd).padding(12.dp)){Icon(Icons.Default.Close,"Bağla",tint=Color.White)}
+        }
+    }''')
+s=s.replace('clickable{fullPhoto=url}', 'clickable{fullPhotoIndex=photos.indexOf(url).coerceAtLeast(0);fullPhoto=url}')
+s=s.replace('clickable{url?.let{fullPhoto=it}}','clickable{url?.let{fullPhotoIndex=0;fullPhoto=it}}')
+
 p.write_text(s)
