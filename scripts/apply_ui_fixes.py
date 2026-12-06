@@ -139,6 +139,15 @@ new='''IconButton(onClick = {
                             }
                         }) {'''
 s=s.replace(old,new)
+
+manifest = p.parents[5] / "AndroidManifest.xml"
+if manifest.exists():
+    ms = manifest.read_text()
+    if 'android.permission.POST_NOTIFICATIONS' not in ms:
+        ms = ms.replace('<uses-permission android:name="android.permission.INTERNET" />',
+                        '<uses-permission android:name="android.permission.INTERNET" />\\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />')
+        manifest.write_text(ms)
+
 p.write_text(s)
 
 p.write_text(s)
