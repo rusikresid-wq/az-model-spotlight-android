@@ -52,9 +52,9 @@ private fun ModelList(models: List<Model>, onSelect: (Model) -> Unit) {
     }
 }
 """
-tag_marker = "@Composable\\nprivate fun Tag("
+tag_marker = "@Composable" + chr(10) + "private fun Tag("
 if "private fun ModelList(" not in s:
-    s = s.replace(tag_marker, list_helper + "\\n" + tag_marker, 1)
+    s = s.replace(tag_marker, list_helper + chr(10) + tag_marker, 1)
 
 s=s.replace('    var comment by remember { mutableStateOf("") }\n    LazyColumn(Modifier.fillMaxSize()) {','''    var comment by remember { mutableStateOf("") }
     var fullPhoto by remember { mutableStateOf<String?>(null) }
