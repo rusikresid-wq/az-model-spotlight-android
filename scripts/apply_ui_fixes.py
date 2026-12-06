@@ -170,7 +170,12 @@ manifest.write_text(ms)
 s = p.read_text()
 s = s.replace('''            if (registrationOpen) OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }
             else Text("Yeni qeydiyyat müvəqqəti bağlıdır", color = Muted, fontSize = 12.sp)''',
-'''            OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }''')
+'''            OutlinedButton(onClick = onSignup, modifier = Modifier.fillMaxWidth()) { Text("Qeydiyyatdan keç") }
+            OutlinedButton(onClick = onGoogle, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.AccountCircle, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Google ilə daxil ol")
+            }''')
 s = s.replace('''                            if (!registrationOpen) { notice = "Yeni qeydiyyat müvəqqəti bağlıdır"; return@LoginScreen }
                             scope.launch { runCatching { Api.signUp(email.trim(), password) }''',
 '''                            if (!email.contains("@") || password.length < 6) { notice = "Düzgün e-poçt və ən azı 6 simvolluq şifrə daxil edin"; return@LoginScreen }
@@ -207,7 +212,7 @@ s = s.replace('''        super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {''')
 s = s.replace('''                        onBack = { showLogin = false },
                         onLogin = {''', '''                        onBack = { showLogin = false },
-                        onGoogle = { runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.googleOAuthUrl()))) }.onFailure { notice = "Google girişi açıla bilmədi: ${it.message}" } },
+                        onGoogle = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.googleOAuthUrl()))) }.onFailure { notice = "Google girişi açıla bilmədi: ${it.message}" } },
                         onLogin = {''')
 s = s.replace('''    registrationOpen: Boolean = true
 ) {''', '''    registrationOpen: Boolean = true, onGoogle: () -> Unit = {}
