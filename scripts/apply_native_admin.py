@@ -45,6 +45,10 @@ s=s.replace('''                    else -> when (tab) {''','''                  
                         runCatching { Api.adminAction(context,"admin_set_model_flags",mapOf("_model" to id,"_verified" to true,"_featured" to featured,"_guardian_verified" to true,"_published" to true,"_notes" to "Android admin")) }
                             .onSuccess { notice="Model yeniləndi"; runCatching { adminPayload=Api.adminData(context,"models") } }
                             .onFailure { notice=it.message }
+                    } }, { action, params -> scope.launch {
+                        runCatching { Api.adminAction(context, action, params) }
+                            .onSuccess { notice = "Admin əməliyyatı tamamlandı"; runCatching { adminPayload = Api.adminData(context, adminResource) } }
+                            .onFailure { notice = it.message }
                     } })
                     else -> when (tab) {''',1)
 s=s.replace('''Tab.ACCOUNT -> AccountScreen(signedIn, userEmail, notifications, onLogin = { showLogin = true }, onLogout = { Api.clearSession(context); signedIn = false; userEmail = null }, onRefresh = { refreshPrivate() })''','''Tab.ACCOUNT -> AccountScreen(signedIn, userEmail, notifications, isAdmin, onAdmin = {
@@ -81,7 +85,7 @@ private fun MiniModelCard(model: Model,label: String,onClick:(Model)->Unit) {
 s=s.replace(marker,mini+marker)
 marker='@Composable\nprivate fun EmptyState('
 admin='''@Composable
-private fun AdminScreen(resource:String,payload:JsonElement?,loading:Boolean,error:String?,onBack:()->Unit,onLoad:(String)->Unit,onFeature:(String,Boolean)->Unit) {
+private fun AdminScreen(resource:String,payload:JsonElement?,loading:Boolean,error:String?,onBack:()->Unit,onLoad:(String)->Unit,onFeature:(String,Boolean)->Unit,onAction:(String,Map<String,Any?>)->Unit) {
     val sections=listOf("dashboard" to "İdarə paneli","models" to "Modellər","vips" to "VIP","users" to "İstifadəçilər","roles" to "Rollar","content_reports" to "Şikayətlər","message_reports" to "Mesaj şikayətləri","comments" to "Şərhlər","categories" to "Kateqoriyalar","settings" to "Parametrlər","audit_logs" to "Jurnal","messaging" to "Mesajlaşma")
     val root=payload?.asJsonObject
     val rows=root?.getAsJsonArray("items")?.mapNotNull{it.takeIf{x->x.isJsonObject}?.asJsonObject}
@@ -97,7 +101,37 @@ private fun AdminScreen(resource:String,payload:JsonElement?,loading:Boolean,err
             val detail=listOf("status","category","city","role").mapNotNull{k->row.get(k)?.takeIf{!it.isJsonNull}?.let{"$k: ${it.asString}"}}.joinToString(" · ")
             Surface(color=Color.White,shape=RoundedCornerShape(12.dp)){Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
                 Text(name.ifBlank{"Qeyd"},fontWeight=FontWeight.SemiBold);if(detail.isNotBlank())Text(detail,color=Muted,fontSize=11.sp)
-                if(resource=="models"&&id.isNotBlank()){val f=row.get("is_featured")?.asBoolean?:false;OutlinedButton(onClick={onFeature(id,!f)} ){Text(if(f)"Seçilmişdən çıxar" else "Seçilmiş et")}}
+                if(id.isNotBlank()) when(resource) {
+                    "models" -> {
+                        val f=row.get("is_featured")?.asBoolean?:false
+                        Row(horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                            OutlinedButton(onClick={onAction("admin_set_model_status",mapOf("_model" to id,"_status" to "approved","_publish" to true))}) { Text("Təsdiqlə",fontSize=10.sp) }
+                            OutlinedButton(onClick={onAction("admin_set_model_status",mapOf("_model" to id,"_status" to "rejected","_feedback" to "Admin tərəfindən rədd edildi"))}) { Text("Rədd et",fontSize=10.sp) }
+                            OutlinedButton(onClick={onFeature(id,!f)}) { Text(if(f)"Seçilmişdən çıxar" else "Seçilmiş et",fontSize=10.sp) }
+                        }
+                    }
+                    "vips" -> OutlinedButton(onClick={onAction("admin_update_vip",mapOf("_vip" to id,"_remove" to true))}) { Text("VIP-i ləğv et") }
+                    "users" -> {
+                        val suspended=row.get("status")?.asString=="suspended"
+                        OutlinedButton(onClick={onAction("admin_set_user_status",mapOf("_user" to id,"_status" to if(suspended) "active" else "suspended","_reason" to "Android admin panel"))}) { Text(if(suspended)"Aktiv et" else "Dayandır") }
+                    }
+                    "roles" -> {
+                        val role=row.get("role")?.asString?: "user"
+                        OutlinedButton(onClick={onAction("admin_set_role",mapOf("_user" to id,"_role" to "moderator","_grant" to (role!="moderator")))}) { Text(if(role=="moderator")"Moderatorluğu ləğv et" else "Moderator et") }
+                    }
+                    "comments" -> Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick={onAction("admin_moderate_comment",mapOf("_comment" to id,"_status" to "approved"))}) { Text("Təsdiqlə") }
+                        OutlinedButton(onClick={onAction("admin_moderate_comment",mapOf("_comment" to id,"_status" to "rejected"))}) { Text("Rədd et") }
+                    }
+                    "content_reports" -> Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick={onAction("admin_resolve_report",mapOf("_report" to id,"_status" to "resolved"))}) { Text("Həll et") }
+                        OutlinedButton(onClick={onAction("admin_resolve_report",mapOf("_report" to id,"_status" to "dismissed"))}) { Text("Bağla") }
+                    }
+                    "message_reports" -> Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick={onAction("admin_resolve_message_report",mapOf("_report" to id,"_status" to "resolved","_action" to "warn","_note" to "Admin xəbərdarlığı"))}) { Text("Xəbərdarlıq et") }
+                        OutlinedButton(onClick={onAction("admin_resolve_message_report",mapOf("_report" to id,"_status" to "dismissed","_action" to "none","_note" to "Şikayət təsdiqlənmədi"))}) { Text("Bağla") }
+                    }
+                }
             }}
         }
         if(!loading&&error==null&&(rows==null||rows.isEmpty())&&resource!="dashboard"&&resource!="messaging")item{Text("Bu bölmədə məlumat yoxdur",color=Muted)}
