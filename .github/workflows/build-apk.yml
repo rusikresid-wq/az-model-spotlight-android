@@ -93,5 +93,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: AZ-MODEL-SPOTLIGHT-v1.0-${{ github.run_number }}
-          path: AZ-MODEL-SPOTLIGHT-YENI-06-12-2026.apk
+          path: AZ-MODEL-SPOTLIGHT-v1.0-${{ github.run_number }}.apk
           if-no-files-found: error
