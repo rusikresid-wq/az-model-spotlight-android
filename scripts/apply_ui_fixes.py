@@ -164,6 +164,7 @@ if 'android:scheme="azmodelspotlight"' not in ms:
                 <data android:scheme="azmodelspotlight" android:host="auth" android:path="/callback" />
             </intent-filter>
         </activity>''')
+ms = ms.replace('\\\\n', '\\n')
 manifest.write_text(ms)
 
 # Do not hide registration behind a stale/incorrect client-side setting.
