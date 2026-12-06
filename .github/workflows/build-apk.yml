@@ -56,7 +56,10 @@ jobs:
       - name: Apply requested native UI fixes
         run: python3 scripts/apply_ui_fixes.py
 
-      - name: Apply native homepage and admin dashboard\n        run: python3 scripts/apply_native_admin.py\n\n      - name: Set unique app version for every build
+      - name: Apply native homepage and admin dashboard
+        run: python3 scripts/apply_native_admin.py
+
+      - name: Set unique app version for every build
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
