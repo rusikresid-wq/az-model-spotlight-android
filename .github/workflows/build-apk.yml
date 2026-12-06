@@ -39,8 +39,9 @@ jobs:
       - name: Patch Kotlin compile errors
         run: |
           python3 - <<'PY'
+          import os
           from pathlib import Path
-          p = Path("$PROJECT_DIR/app/src/main/java/az/azmodelspotlight/app/MainActivity.kt")
+          p = Path(os.environ["GITHUB_WORKSPACE"]) / "extracted/az_model_spotlight_android/app/src/main/java/az/azmodelspotlight/app/MainActivity.kt"
           s = p.read_text()
           if "import androidx.compose.foundation.rememberScrollState" not in s:
               s = s.replace("import androidx.compose.foundation.layout.*\\n", "import androidx.compose.foundation.layout.*\\nimport androidx.compose.foundation.rememberScrollState\\n")
