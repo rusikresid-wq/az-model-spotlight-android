@@ -226,3 +226,50 @@ p.write_text(s)
 # Normalize XML whitespace inserted by older patch iterations.
 ms = manifest.read_text().replace(chr(92) + "n", chr(10))
 manifest.write_text(ms)
+
+# Use Supabase PKCE for native Google OAuth instead of assuming an implicit token fragment.
+api = root / "java/az/azmodelspotlight/app/Api.kt"
+a = api.read_text()
+a = a.replace("import java.net.URLEncoder", "import java.net.URLEncoder\nimport android.net.Uri")
+a = a.replace('''    fun googleOAuthUrl(): String = BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/authorize?provider=google&redirect_to=" + URLEncoder.encode("azmodelspotlight://auth/callback", "UTF-8")''', '''    fun googleOAuthUrl(context: Context): String {
+        val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val verifier = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        prefs(context).edit().putString("pkce_verifier", verifier).apply()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        val challenge = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+        return BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/authorize?provider=google&redirect_to=" + URLEncoder.encode("azmodelspotlight://auth/callback", "UTF-8") + "&code_challenge=" + challenge + "&code_challenge_method=s256"
+    }''')
+a = a.replace('''    fun saveOAuthTokens(context: Context, accessToken: String, refreshToken: String?) {
+        prefs(context).edit().putString("access_token", accessToken).putString("refresh_token", refreshToken).apply()
+    }''', '''    fun completeOAuth(context: Context, uri: Uri) {
+        val code = uri.getQueryParameter("code") ?: error(uri.getQueryParameter("error_description") ?: "Google girişindən təsdiq kodu alınmadı")
+        val verifier = prefs(context).getString("pkce_verifier", null) ?: error("Təhlükəsiz giriş açarı tapılmadı. Yenidən cəhd edin.")
+        val raw = request("/auth/v1/token?grant_type=pkce", method = "POST", body = gson.toJson(mapOf("auth_code" to code, "code_verifier" to verifier)))
+        saveSession(context, gson.fromJson(raw, AuthSession::class.java))
+        prefs(context).edit().remove("pkce_verifier").apply()
+    }''')
+api.write_text(a)
+
+s = p.read_text()
+s = s.replace('''        intent?.data?.let { uri ->
+            if (uri.scheme == "azmodelspotlight" && uri.host == "auth") {
+                val params = uri.fragment.orEmpty().split('&').mapNotNull { part ->
+                    val pair = part.split('=', limit = 2)
+                    if (pair.size == 2) pair[0] to Uri.decode(pair[1]) else null
+                }.toMap()
+                params["access_token"]?.takeIf { it.isNotBlank() }?.let {
+                    Api.saveOAuthTokens(this, it, params["refresh_token"])
+                }
+            }
+        }''', '''        intent?.data?.takeIf { it.scheme == "azmodelspotlight" && it.host == "auth" }?.let { callbackUri ->
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching { Api.completeOAuth(this@MainActivity, callbackUri) }
+                    .onSuccess { runOnUiThread { startActivity(Intent(this@MainActivity, MainActivity::class.java)); finish() } }
+                    .onFailure { failure -> runOnUiThread { android.widget.Toast.makeText(this@MainActivity, failure.message ?: "Google girişi alınmadı", android.widget.Toast.LENGTH_LONG).show() } }
+            }
+        }''')
+s = s.replace("Api.googleOAuthUrl()", "Api.googleOAuthUrl(context)")
+p.write_text(s)
+
+# Ensure the permission is a real XML line break, not literal backslash-n text.
+manifest.write_text(manifest.read_text().replace(chr(92) + "n", chr(10)))
