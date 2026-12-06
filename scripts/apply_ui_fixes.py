@@ -44,6 +44,18 @@ private fun ModelCard(model: Model,onClick:()->Unit) {
 }
 '''
 s=s[:start]+replacement+s[end:]
+# Keep the reusable vertical list for the Saved tab; only Discover uses the 2-column grid.
+list_helper = """@Composable
+private fun ModelList(models: List<Model>, onSelect: (Model) -> Unit) {
+    LazyColumn(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(models, key = { it.id ?: it.slug.orEmpty() }) { model -> ModelCard(model) { onSelect(model) } }
+    }
+}
+"""
+tag_marker = "@Composable\\nprivate fun Tag("
+if "private fun ModelList(" not in s:
+    s = s.replace(tag_marker, list_helper + "\\n" + tag_marker, 1)
+
 s=s.replace('    var comment by remember { mutableStateOf("") }\n    LazyColumn(Modifier.fillMaxSize()) {','''    var comment by remember { mutableStateOf("") }
     var fullPhoto by remember { mutableStateOf<String?>(null) }
     if(fullPhoto!=null) Dialog(onDismissRequest={fullPhoto=null},properties=DialogProperties(usePlatformDefaultWidth=false)) {
