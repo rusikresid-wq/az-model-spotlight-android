@@ -53,6 +53,9 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Apply requested native UI fixes
+        run: python3 scripts/apply_ui_fixes.py
+
       - name: Package patched Android source
         run: zip -qr android-source.zip extracted/az_model_spotlight_android
 
