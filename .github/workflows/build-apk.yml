@@ -44,7 +44,11 @@ jobs:
           p = Path(os.environ["GITHUB_WORKSPACE"]) / "extracted/az_model_spotlight_android/app/src/main/java/az/azmodelspotlight/app/MainActivity.kt"
           s = p.read_text()
           if "import androidx.compose.foundation.rememberScrollState" not in s:
-              s = s.replace("import androidx.compose.foundation.layout.*\\n", "import androidx.compose.foundation.layout.*\\nimport androidx.compose.foundation.rememberScrollState\\n")
+              lines = s.splitlines()
+              package_index = next(i for i, line in enumerate(lines) if line.startswith("package "))
+              lines.insert(package_index + 1, "")
+              lines.insert(package_index + 2, "import androidx.compose.foundation.rememberScrollState")
+              s = "\n".join(lines) + "\n"
           s = s.replace("ModelCard(model, onSelect) }", "ModelCard(model) { onSelect(model) } }")
           p.write_text(s)
           PY
