@@ -14,8 +14,9 @@ import com.google.firebase.messaging.RemoteMessage
 class PushMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         PushBridge.token = token
-        PushBridge.webView?.post {
-            it.evaluateJavascript("window.AzModelNative?.onFcmToken(${org.json.JSONObject.quote(token)})", null)
+        val webView = PushBridge.webView
+        webView?.post {
+            webView.evaluateJavascript("window.AzModelNative?.onFcmToken(${org.json.JSONObject.quote(token)})", null)
         }
     }
 
