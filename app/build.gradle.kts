@@ -9,7 +9,7 @@ android {
     defaultConfig {
         applicationId = "az.com.azmodelspotlight"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 34
         versionCode = 2
         versionName = "1.1.0"
         buildConfigField("String", "SITE_URL", "\"https://az-model-spotlight.lovable.app\"")
