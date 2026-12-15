@@ -1,0 +1,17 @@
+{
+  "project_info": {
+    "project_number": "970353259072",
+    "project_id": "az-model-spotlight",
+    "storage_bucket": "az-model-spotlight.firebasestorage.app"
+  },
+  "client": [{
+    "client_info": {
+      "mobilesdk_app_id": "1:970353259072:android:b45ba15ad8e59fb192e5a5",
+      "android_client_info": { "package_name": "az.com.azmodelspotlight" }
+    },
+    "oauth_client": [],
+    "api_key": [{ "current_key": "AIzaSyDbDgF2pW3_Uuf3xZZEfCcCfjdYvwDOLdk" }],
+    "services": { "appinvite_service": { "other_platform_oauth_client": [] } }
+  }],
+  "configuration_version": "1"
+}
