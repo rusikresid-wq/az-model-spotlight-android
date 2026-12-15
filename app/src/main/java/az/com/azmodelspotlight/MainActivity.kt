@@ -234,11 +234,36 @@ class MainActivity : ComponentActivity() {
                 if (session == null) signInFailed()
                 else {
                     PushBridge.saveAuthSession(this, session.first, session.second)
-                    PushBridge.callSite("setSession", session.first, session.second) { ok -> if (!ok) signInFailed() }
+                    applyGoogleSessionWhenReady(session.first, session.second)
                 }
             }
         }
         return true
+    }
+
+    /**
+     * Google may return while Android has recreated the Activity and the WebView is still
+     * loading. Retry until the React bridge is mounted; the session is already persisted.
+     */
+    private fun applyGoogleSessionWhenReady(access: String, refresh: String) {
+        val handler = android.os.Handler(mainLooper)
+        var attempts = 0
+        val attempt = object : Runnable {
+            override fun run() {
+                attempts++
+                if (!::webView.isInitialized || webView.url.isNullOrBlank() ||
+                    Uri.parse(webView.url).host != siteHost || !PushBridge.trusted) {
+                    if (attempts < 80) handler.postDelayed(this, 250)
+                    return
+                }
+                val script = "(function(){var n=window.AzModelNative;if(!n||typeof n.setSession!=='function')return false;n.setSession(" +
+                    JSONObject.quote(access) + "," + JSONObject.quote(refresh) + ");return true;})();"
+                webView.evaluateJavascript(script) { result ->
+                    if (result != "true" && attempts < 80) handler.postDelayed(this, 250)
+                }
+            }
+        }
+        handler.post(attempt)
     }
 
     private fun exchange(code: String, verifier: String): Pair<String, String>? {
