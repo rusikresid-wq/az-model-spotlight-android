@@ -4,8 +4,8 @@
     <application
         android:allowBackup="false"
         android:label="MODERA.AZ"
-        android:icon="@drawable/ic_launcher"
-        android:roundIcon="@drawable/ic_launcher"
+        android:icon="@drawable/site_icon"
+        android:roundIcon="@drawable/site_icon"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <activity
