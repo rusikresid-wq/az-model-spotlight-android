@@ -68,6 +68,13 @@ class MainActivity : ComponentActivity() {
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            // Use the phone's CSS viewport and prevent WebView text auto-scaling.
+            useWideViewPort = true
+            loadWithOverviewMode = false
+            textZoom = 100
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
             setSupportMultipleWindows(true)
             userAgentString = "$userAgentString AzModelSpotlightAndroid/${BuildConfig.VERSION_NAME}"
         }
