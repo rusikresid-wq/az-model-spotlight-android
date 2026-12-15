@@ -5,6 +5,11 @@ import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +34,8 @@ import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
     private lateinit var webView: WebView
+    private lateinit var splash: TextView
+    private var pageReady = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val siteHost = Uri.parse(BuildConfig.SITE_URL).host.orEmpty()
 
@@ -53,8 +60,19 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        webView = WebView(this)
-        setContentView(webView)
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(23, 23, 23)) }
+        webView = WebView(this).apply { setBackgroundColor(Color.rgb(23, 23, 23)) }
+        root.addView(webView, FrameLayout.LayoutParams(-1, -1))
+        splash = TextView(this).apply {
+            text = "MODERA.AZ"
+            textSize = 25f
+            setTextColor(Color.rgb(245, 241, 232))
+            gravity = Gravity.CENTER
+            letterSpacing = 0.04f
+            setBackgroundColor(Color.rgb(23, 23, 23))
+        }
+        root.addView(splash, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
         PushMessagingService.ensureChannel(this)
         webView.settings.apply {
             javaScriptEnabled = true
@@ -93,6 +111,76 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PushBridge.deliverPermission(permissionState(this))
+    }
+
+    override fun onPause() {
+        if (pageReady && ::webView.isInitialized) syncAuthFromWebView()
+        super.onPause()
+    }
+
+    private fun installAuthPersistence() {
+        val script = """
+            (function() {
+              if (window.__moderaAuthWatcher) return;
+              window.__moderaAuthWatcher = true;
+              function scan() {
+                try {
+                  var key = Object.keys(localStorage).find(function(k) { return /^sb-.+-auth-token$/.test(k); });
+                  if (key) {
+                    var raw = localStorage.getItem(key);
+                    if (raw && window.AndroidApp) AndroidApp.syncAuthStorage(raw);
+                    return true;
+                  }
+                  return false;
+                } catch(e) { return false; }
+              }
+              if (!scan() && window.AndroidApp) {
+                var saved = AndroidApp.getStoredAuthSession();
+                if (saved) {
+                  var count = 0;
+                  var timer = setInterval(function() {
+                    count++;
+                    if (window.AzModelNative && typeof window.AzModelNative.setSession === 'function') {
+                      try {
+                        var s = JSON.parse(saved);
+                        window.AzModelNative.setSession(s.access_token, s.refresh_token);
+                      } catch(e) {}
+                      clearInterval(timer);
+                    } else if (count >= 40) clearInterval(timer);
+                  }, 250);
+                }
+              }
+              var originalSet = Storage.prototype.setItem;
+              Storage.prototype.setItem = function(k, v) {
+                originalSet.call(this, k, v);
+                if (/^sb-.+-auth-token$/.test(String(k)) && window.AndroidApp) AndroidApp.syncAuthStorage(String(v));
+              };
+              var originalRemove = Storage.prototype.removeItem;
+              Storage.prototype.removeItem = function(k) {
+                originalRemove.call(this, k);
+                if (/^sb-.+-auth-token$/.test(String(k)) && window.AndroidApp) AndroidApp.clearStoredAuthSession();
+              };
+              var originalClear = Storage.prototype.clear;
+              Storage.prototype.clear = function() {
+                originalClear.call(this);
+                if (window.AndroidApp) AndroidApp.clearStoredAuthSession();
+              };
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(script, null)
+    }
+
+    private fun syncAuthFromWebView() {
+        val script = """
+            (function() {
+              try {
+                var key = Object.keys(localStorage).find(function(k) { return /^sb-.+-auth-token$/.test(k); });
+                if (key) AndroidApp.syncAuthStorage(localStorage.getItem(key));
+                else AndroidApp.clearStoredAuthSession();
+              } catch(e) {}
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(script, null)
     }
 
     override fun onDestroy() {
@@ -144,7 +232,10 @@ class MainActivity : ComponentActivity() {
             val session = try { exchange(code, verifier) } catch (e: Exception) { Log.w(TAG, "OAuth exchange failed", e); null }
             runOnUiThread {
                 if (session == null) signInFailed()
-                else PushBridge.callSite("setSession", session.first, session.second) { ok -> if (!ok) signInFailed() }
+                else {
+                    PushBridge.saveAuthSession(this, session.first, session.second)
+                    PushBridge.callSite("setSession", session.first, session.second) { ok -> if (!ok) signInFailed() }
+                }
             }
         }
         return true
@@ -181,6 +272,18 @@ class MainActivity : ComponentActivity() {
         }
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             PushBridge.trusted = url != null && Uri.parse(url).let { it.scheme == "https" && it.host == siteHost }
+        }
+        override fun onPageFinished(view: WebView, url: String?) {
+            super.onPageFinished(view, url)
+            if (url != null && Uri.parse(url).host == siteHost) {
+                pageReady = true
+                installAuthPersistence()
+                if (splash.visibility == View.VISIBLE) {
+                    splash.animate().alpha(0f).setDuration(180).withEndAction {
+                        splash.visibility = View.GONE
+                    }.start()
+                }
+            }
         }
     }
 
