@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.webkit.JavascriptInterface
+import org.json.JSONObject
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
@@ -20,6 +21,9 @@ class AndroidBridge(private val activity: MainActivity) {
         if (!ok) return ""
         val route = PushBridge.pendingRoute; PushBridge.pendingRoute = ""; return route
     }
+    @JavascriptInterface fun getStoredAuthSession(): String = PushBridge.getStoredAuthSession(activity)
+    @JavascriptInterface fun syncAuthStorage(value: String) { PushBridge.syncAuthStorage(activity, value) }
+    @JavascriptInterface fun clearStoredAuthSession() { PushBridge.clearStoredAuthSession(activity) }
     @JavascriptInterface fun startGoogleSignIn() { if (ok) activity.runOnUiThread { activity.startGoogleSignIn() } }
 }
 
