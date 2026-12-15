@@ -21,9 +21,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -58,12 +55,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         webView = WebView(this)
         setContentView(webView)
-        // Respect Android 15 edge-to-edge system bars and the keyboard.
-        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
-            insets
-        }
         PushMessagingService.ensureChannel(this)
         webView.settings.apply {
             javaScriptEnabled = true
