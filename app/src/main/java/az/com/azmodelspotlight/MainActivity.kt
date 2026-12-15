@@ -1,142 +1,208 @@
 package az.com.azmodelspotlight
 
 import android.Manifest
-import android.app.Activity
-import android.content.pm.PackageManager
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Message
+import android.util.Log
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONObject
-import java.util.UUID
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
 
-class MainActivity : Activity() {
-    private lateinit var web: WebView
-    private val site = "https://az-model-spotlight.lovable.app"
+class MainActivity : ComponentActivity() {
+    private lateinit var webView: WebView
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private val siteHost = Uri.parse(BuildConfig.SITE_URL).host.orEmpty()
 
+    private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        val clip = data?.clipData
+        val uris: Array<Uri>? = when {
+            result.resultCode != RESULT_OK -> null
+            clip != null && clip.itemCount > 0 -> Array(clip.itemCount) { clip.getItemAt(it).uri }
+            else -> data?.data?.let { arrayOf(it) }
+        }
+        fileCallback?.onReceiveValue(uris)
+        fileCallback = null
+    }
+
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        PushBridge.prefs(this).edit().putBoolean("permission_asked", true).apply()
+        PushBridge.deliverPermission(permissionState(this))
+        fetchToken()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        webView = WebView(this)
+        setContentView(webView)
+        // Respect Android 15 edge-to-edge system bars and the keyboard.
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
+            insets
+        }
         PushMessagingService.ensureChannel(this)
-        // Keep Android system bars outside the WebView viewport. This prevents
-        // fixed website headers/footers from being drawn underneath system UI.
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, true)
-        window.statusBarColor = android.graphics.Color.WHITE
-        window.navigationBarColor = android.graphics.Color.WHITE
-        if (Build.VERSION.SDK_INT >= 26) {
-            window.decorView.systemUiVisibility =
-                android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
-                android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            setSupportMultipleWindows(true)
+            userAgentString = "$userAgentString AzModelSpotlightAndroid/${BuildConfig.VERSION_NAME}"
         }
-        web = WebView(this)
-        setContentView(web)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.loadsImagesAutomatically = true
         CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
-        web.webChromeClient = WebChromeClient()
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val host = request.url.host ?: return true
-                return host != "az-model-spotlight.lovable.app" &&
-                    host != "id-preview--90182027-85d3-4b72-8c0d-d88204464bd6.lovable.app"
-            }
-        }
-        web.addJavascriptInterface(AndroidAppBridge(this), "AndroidApp")
-        PushBridge.webView = web
-        intent.getStringExtra("route")?.let { PushBridge.pendingRoute = PushBridge.safeRoute(it) }
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-            PushBridge.token = token
-            web.post {
-                web.evaluateJavascript("window.AzModelNative?.onFcmToken(${JSONObject.quote(token)})", null)
-            }
-        }
-        web.loadUrl(site)
-        askNotificationPermission()
+        PushBridge.attach(webView)
+        webView.addJavascriptInterface(AndroidBridge(this), "AndroidApp")
+        webView.webViewClient = SiteClient()
+        webView.webChromeClient = SiteChrome()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (webView.canGoBack()) webView.goBack() else finish() }
+        })
+        fetchToken()
+        val route = intent?.getStringExtra("route")?.let { Routes.safeRoute(it) } ?: "/"
+        webView.loadUrl(BuildConfig.SITE_URL + route)
+        handleAuthCallback(intent)
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra("route")?.let { PushBridge.openRoute(it) }
+        if (handleAuthCallback(intent)) return
+        intent.getStringExtra("route")?.let { PushBridge.deliverRoute(it) }
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 4101) {
-            val state = if (grantResults.isNotEmpty() &&
-                grantResults[0] == PackageManager.PERMISSION_GRANTED) "granted" else "denied"
-            if (::web.isInitialized) {
-                web.post {
-                    web.evaluateJavascript(
-                        "window.AzModelNative?.onPermission(${JSONObject.quote(state)})",
-                        null
-                    )
+    override fun onResume() {
+        super.onResume()
+        PushBridge.deliverPermission(permissionState(this))
+    }
+
+    override fun onDestroy() {
+        fileCallback?.onReceiveValue(null)
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else PushBridge.deliverPermission(permissionState(this))
+    }
+
+    private fun fetchToken() {
+        try {
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { PushBridge.deliverToken(it) }
+                .addOnFailureListener { Log.w(TAG, "FCM token unavailable", it) }
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Firebase is not configured", e)
+        }
+    }
+
+    // Google OAuth is opened in a trusted browser Custom Tab, never inside the WebView.
+    fun startGoogleSignIn() {
+        val verifier = Routes.randomUrlSafe()
+        val state = Routes.randomUrlSafe(24)
+        PushBridge.prefs(this).edit().putString("pkce_verifier", verifier).putString("pkce_state", state).apply()
+        val url = Uri.parse(BuildConfig.SITE_URL + "/android/google").buildUpon()
+            .appendQueryParameter("code_challenge", Routes.challenge(verifier))
+            .appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("state", state).build()
+        try { CustomTabsIntent.Builder().build().launchUrl(this, url) }
+        catch (e: ActivityNotFoundException) { signInFailed() }
+    }
+
+    private fun handleAuthCallback(intent: Intent?): Boolean {
+        val data = intent?.data ?: return false
+        if (data.scheme != "azmodelspotlight" || data.host != "auth" || data.path != "/callback") return false
+        val prefs = PushBridge.prefs(this)
+        val verifier = prefs.getString("pkce_verifier", null)
+        val state = prefs.getString("pkce_state", null)
+        prefs.edit().remove("pkce_verifier").remove("pkce_state").apply()
+        val code = data.getQueryParameter("code")
+        if (verifier == null || state == null || code.isNullOrEmpty() || data.getQueryParameter("state") != state) {
+            signInFailed(); return true
+        }
+        thread {
+            val session = try { exchange(code, verifier) } catch (e: Exception) { Log.w(TAG, "OAuth exchange failed", e); null }
+            runOnUiThread {
+                if (session == null) signInFailed()
+                else PushBridge.callSite("setSession", session.first, session.second) { ok -> if (!ok) signInFailed() }
+            }
+        }
+        return true
+    }
+
+    private fun exchange(code: String, verifier: String): Pair<String, String>? {
+        val conn = URL(BuildConfig.SITE_URL + "/api/public/android/exchange").openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = "POST"; conn.connectTimeout = 15000; conn.readTimeout = 15000; conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = JSONObject().put("code", code).put("code_verifier", verifier).toString()
+            conn.outputStream.use { it.write(body.toByteArray()) }
+            if (conn.responseCode != 200) return null
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val access = json.optString("access_token"); val refresh = json.optString("refresh_token")
+            return if (access.isEmpty() || refresh.isEmpty()) null else access to refresh
+        } finally { conn.disconnect() }
+    }
+
+    private fun signInFailed() = Toast.makeText(this, R.string.sign_in_failed, Toast.LENGTH_LONG).show()
+
+    private fun openExternal(uri: Uri) {
+        try { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: ActivityNotFoundException) { }
+    }
+
+    private inner class SiteClient : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            if (uri.scheme != "https" && uri.scheme != "http") { openExternal(uri); return true }
+            if (!request.isForMainFrame || uri.host == siteHost) return false
+            if (uri.host == "accounts.google.com") { startGoogleSignIn(); return true }
+            return false
+        }
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            PushBridge.trusted = url != null && Uri.parse(url).let { it.scheme == "https" && it.host == siteHost }
+        }
+    }
+
+    private inner class SiteChrome : WebChromeClient() {
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            fileCallback?.onReceiveValue(null); fileCallback = callback
+            return try { filePicker.launch(params.createIntent()); true }
+            catch (_: ActivityNotFoundException) { fileCallback = null; callback.onReceiveValue(null); false }
+        }
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            val probe = WebView(view.context)
+            probe.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                    openExternal(request.url); v.destroy(); return true
                 }
             }
+            (resultMsg.obj as WebView.WebViewTransport).webView = probe
+            resultMsg.sendToTarget(); return true
         }
     }
 
-    override fun onBackPressed() {
-        if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed()
-    }
-
-    private fun askNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4101)
-        }
-    }
-
-    class AndroidAppBridge(private val activity: MainActivity) {
-        @JavascriptInterface fun getPlatform() = "android"
-        @JavascriptInterface fun getFcmToken() = PushBridge.token
-        @JavascriptInterface fun getInstallId(): String {
-            val p = activity.getSharedPreferences("az_model_app", MODE_PRIVATE)
-            return p.getString("install_id", null) ?: UUID.randomUUID().toString().also {
-                p.edit().putString("install_id", it).apply()
-            }
-        }
-        @JavascriptInterface fun getNotificationPermission(): String {
-            if (Build.VERSION.SDK_INT < 33) return "granted"
-            return if (ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"
-        }
-        @JavascriptInterface fun requestNotificationPermission() {
-            activity.runOnUiThread { activity.askNotificationPermission() }
-        }
-        @JavascriptInterface fun getPendingRoute(): String {
-            val route = PushBridge.pendingRoute
-            PushBridge.pendingRoute = ""
-            return route
-        }
-    }
-}
-
-object PushBridge {
-    @Volatile var token: String = ""
-    @Volatile var pendingRoute: String = ""
-    @Volatile var webView: WebView? = null
-
-    fun safeRoute(route: String?): String =
-        if (route != null && route.startsWith("/") && !route.startsWith("//") && route.length <= 300) route else "/"
-
-    fun openRoute(route: String?) {
-        val safe = safeRoute(route)
-        val target = webView
-        if (target == null) pendingRoute = safe
-        else target.post {
-            target.evaluateJavascript("window.AzModelNative?.openRoute(${JSONObject.quote(safe)})", null)
-        }
-    }
+    private companion object { const val TAG = "ModeraAz" }
 }
