@@ -32,11 +32,27 @@ jobs:
           mkdir -p app/src/main/res/drawable-nodpi
           curl -fL --retry 3 https://az-model-spotlight.lovable.app/favicon.png -o app/src/main/res/drawable-nodpi/site_icon.png || \\
             curl -fL --retry 3 https://az-model-spotlight.lovable.app/icon-192.png -o app/src/main/res/drawable-nodpi/site_icon.png
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Upload APK artifact
+      - name: Decode permanent signing key
+        env:
+          MODERA_KEYSTORE_BASE64: ${{ secrets.MODERA_KEYSTORE_BASE64 }}
+          MODERA_KEYSTORE_PASSWORD: ${{ secrets.MODERA_KEYSTORE_PASSWORD }}
+          MODERA_KEY_ALIAS: ${{ secrets.MODERA_KEY_ALIAS }}
+          MODERA_KEY_PASSWORD: ${{ secrets.MODERA_KEY_PASSWORD }}
+        run: |
+          test -n "$MODERA_KEYSTORE_BASE64"
+          test -n "$MODERA_KEYSTORE_PASSWORD"
+          test -n "$MODERA_KEY_ALIAS"
+          test -n "$MODERA_KEY_PASSWORD"
+          echo "$MODERA_KEYSTORE_BASE64" | base64 --decode > app/modera-upload.jks
+          echo "MODERA_KEYSTORE_PATH=$GITHUB_WORKSPACE/app/modera-upload.jks" >> "$GITHUB_ENV"
+          echo "MODERA_KEYSTORE_PASSWORD=$MODERA_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "MODERA_KEY_ALIAS=$MODERA_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "MODERA_KEY_PASSWORD=$MODERA_KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        run: gradle --no-daemon assembleRelease
+      - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AZ-MODEL-SPOTLIGHT-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: MODERA-AZ-signed-release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
