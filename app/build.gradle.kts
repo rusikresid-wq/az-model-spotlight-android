@@ -10,12 +10,28 @@ android {
         applicationId = "az.com.azmodelspotlight"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.2.0"
         buildConfigField("String", "SITE_URL", "\"https://az-model-spotlight.lovable.app\"")
     }
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("MODERA_KEYSTORE_PATH")
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("MODERA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("MODERA_KEY_ALIAS")
+                keyPassword = System.getenv("MODERA_KEY_PASSWORD")
+            }
+        }
+    }
     buildFeatures { buildConfig = true }
-    buildTypes { release { isMinifyEnabled = false } }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }
