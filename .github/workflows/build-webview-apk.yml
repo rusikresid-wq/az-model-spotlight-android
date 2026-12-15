@@ -27,6 +27,11 @@ jobs:
         run: |
           test -f app/google-services.json
           grep -q '"package_name": "az.com.azmodelspotlight"' app/google-services.json
+      - name: Fetch official MODERA.AZ website icon
+        run: |
+          mkdir -p app/src/main/res/drawable-nodpi
+          curl -fL --retry 3 https://az-model-spotlight.lovable.app/favicon.png -o app/src/main/res/drawable-nodpi/site_icon.png || \\
+            curl -fL --retry 3 https://az-model-spotlight.lovable.app/icon-192.png -o app/src/main/res/drawable-nodpi/site_icon.png
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK artifact
